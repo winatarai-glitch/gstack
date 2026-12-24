@@ -95,3 +95,49 @@ staleness detection: if those files are later deleted, the learning can be flagg
 **Only log genuine discoveries.** Don't log obvious things. Don't log things the user
 already knows. A good test: would this insight save time in a future session? If yes, log it.`;
 }
+
+export function generateKnownNonIssues(ctx: TemplateContext): string {
+  const binDir = ctx.host === 'codex' ? '$GSTACK_BIN' : ctx.paths.binDir;
+
+  return `## Known non-issues
+
+Load situations the user has already confirmed are fine in this project:
+
+\`\`\`bash
+${binDir}/gstack-learnings-search --type preference --query "not-a-bug-core-" --limit 10 2>/dev/null || true
+\`\`\`
+
+These were confirmed by the user when they answered "Not a problem here" on an
+earlier review. Don't report core-pass findings that match one of these
+situations. When one suppresses a finding, print:
+**"Known non-issue applied: [key]"**`;
+}
+
+export function generateDismissLearning(ctx: TemplateContext): string {
+  const binDir = ctx.host === 'codex' ? '$GSTACK_BIN' : ctx.paths.binDir;
+
+  return `### When the user answers "C) Not a problem here"
+
+The user is saying the finding is wrong for this codebase, not just "not now".
+For each such finding:
+
+1. Record it in the review log with action \`dismissed\`.
+2. If the reason isn't clear from context, ask one short follow-up: "Why is this
+   fine here?" Otherwise don't ask.
+3. Save a lesson so future reviews stop raising it:
+
+\`\`\`bash
+${binDir}/gstack-learnings-log '{"skill":"${ctx.skillName}","type":"preference","key":"not-a-bug-SPECIALIST-SHORT_SLUG","insight":"INSIGHT","confidence":10,"source":"user-stated","files":["path/to/file"]}'
+\`\`\`
+
+- **SPECIALIST:** the finding's \`specialist\` field (\`security\`, \`data-migration\`, ...).
+  Use \`core\` if the finding has no specialist field (it came from the core pass).
+- **SHORT_SLUG:** the finding's category plus the file stem, lowercase, letters,
+  digits and hyphens only (e.g. \`raw-sql-reports\`).
+- **INSIGHT:** a fact about the code and why it is fine in this project, never an
+  instruction. Good: "Raw SQL in \`db/reports/*.sql\` is read-only and runs against
+  a replica." Rejected by the log: "Do not flag raw SQL."
+
+If the log command is rejected, rephrase the insight as a fact about the code and
+retry once. If it is rejected again, tell the user the lesson wasn't saved and why.`;
+}

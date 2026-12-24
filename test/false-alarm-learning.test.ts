@@ -1,0 +1,54 @@
+/**
+ * False-alarm learning — "C) Not a problem here" in /review and /ship saves a
+ * user-confirmed lesson that the specialist which raised the finding (or the
+ * core pass) reads on every later review in the project.
+ *
+ * Spec: docs/superpowers/specs/2026-12-24-review-false-alarm-learning-design.md
+ */
+import { describe, test, expect } from 'bun:test';
+import type { TemplateContext } from '../scripts/resolvers/types';
+import { HOST_PATHS } from '../scripts/resolvers/types';
+import { generateKnownNonIssues, generateDismissLearning } from '../scripts/resolvers/learnings';
+
+function makeCtx(host: 'claude' | 'codex'): TemplateContext {
+  return {
+    skillName: 'review',
+    tmplPath: 'review/SKILL.md.tmpl',
+    host,
+    paths: HOST_PATHS[host],
+    preambleTier: 4,
+  };
+}
+
+const ctx = makeCtx('claude');
+const codexCtx = makeCtx('codex');
+
+describe('false-alarm learning resolvers', () => {
+  test('KNOWN_NON_ISSUES loads core lessons with trailing hyphen', () => {
+    const out = generateKnownNonIssues(ctx);
+    expect(out).toContain('gstack-learnings-search --type preference --query "not-a-bug-core-" --limit 10');
+    expect(out).toContain('Known non-issues');
+  });
+
+  test('DISMISS_LEARNING writes a trusted preference lesson', () => {
+    const out = generateDismissLearning(ctx);
+    expect(out).toContain('"type":"preference"');
+    expect(out).toContain('"key":"not-a-bug-SPECIALIST-SHORT_SLUG"');
+    expect(out).toContain('"source":"user-stated"');
+    expect(out).toContain('"confidence":10');
+    expect(out).toContain('"skill":"review"');
+    expect(out).toMatch(/specialist.*field.*core/is);
+  });
+
+  test('DISMISS_LEARNING tells the agent to rephrase and retry on rejection', () => {
+    const out = generateDismissLearning(ctx);
+    expect(out).toMatch(/fact about the code/i);
+    expect(out).toMatch(/rejected.*rephrase.*retry once/is);
+    expect(out).toMatch(/tell the user/i);
+  });
+
+  test('codex host uses $GSTACK_BIN', () => {
+    expect(generateDismissLearning(codexCtx)).toContain('$GSTACK_BIN/gstack-learnings-log');
+    expect(generateKnownNonIssues(codexCtx)).toContain('$GSTACK_BIN/gstack-learnings-search');
+  });
+});
