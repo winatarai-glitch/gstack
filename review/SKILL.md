@@ -1109,6 +1109,19 @@ matches a past learning, display:
 This makes the compounding visible. The user should see that gstack is getting
 smarter on their codebase over time.
 
+## Known non-issues
+
+Load situations the user has already confirmed are fine in this project:
+
+```bash
+~/.claude/skills/gstack/bin/gstack-learnings-search --type preference --query "not-a-bug-core-" --limit 10 2>/dev/null || true
+```
+
+These were confirmed by the user when they answered "Not a problem here" on an
+earlier review. Don't report core-pass findings that match one of these
+situations. When one suppresses a finding, print:
+**"Known non-issue applied: [key]"**
+
 ## Step 4: Critical pass (core review)
 
 Apply the CRITICAL categories from the checklist against the diff:
@@ -1240,7 +1253,14 @@ Construct the prompt for each specialist. The prompt includes:
 
 If learnings are found, include them: "Past learnings for this domain: {learnings}"
 
-4. Instructions:
+4. Known non-issues for this specialist (situations the user confirmed are fine).
+   `{specialist}` is the specialist's file name (`security`, `data-migration`, ...):
+
+```bash
+~/.claude/skills/gstack/bin/gstack-learnings-search --type preference --query "not-a-bug-{specialist}-" --limit 10 2>/dev/null || true
+```
+
+5. Instructions:
 
 "You are a specialist code reviewer. Read the checklist below, then run
 `git diff origin/<base>` to get the full diff. Apply the checklist against the diff.
@@ -1260,6 +1280,10 @@ Do not output anything else — no preamble, no summary, no commentary.
 
 Stack context: {STACK}
 Past learnings: {learnings or 'none'}
+
+Known non-issues in this project (confirmed by the user). Don't report findings
+that match these situations.
+Known non-issues: {non-issues or 'none'}
 
 CHECKLIST:
 {checklist content}"
@@ -1365,7 +1389,7 @@ If the Red Team subagent fails or times out, skip silently and continue.
 
 ### Step 5.0: Cross-review finding dedup
 
-Before classifying findings, check if any were previously skipped by the user in a prior review on this branch.
+Before classifying findings, check if any were previously skipped or dismissed by the user in a prior review on this branch.
 
 ```bash
 ~/.claude/skills/gstack/bin/gstack-review-read
@@ -1374,24 +1398,24 @@ Before classifying findings, check if any were previously skipped by the user in
 Parse the output: only lines BEFORE `---CONFIG---` are JSONL entries (the output also contains `---CONFIG---` and `---HEAD---` footer sections that are not JSONL — ignore those).
 
 For each JSONL entry that has a `findings` array:
-1. Collect all fingerprints where `action: "skipped"`
+1. Collect all fingerprints where `action: "skipped"` or `action: "dismissed"`
 2. Note the `commit` field from that entry
 
-If skipped fingerprints exist, get the list of files changed since that review:
+If skipped or dismissed fingerprints exist, get the list of files changed since that review:
 
 ```bash
 git diff --name-only <prior-review-commit> HEAD
 ```
 
 For each current finding (from both Step 4 critical pass and Step 4.5-4.6 specialists), check:
-- Does its fingerprint match a previously skipped finding?
+- Does its fingerprint match a previously skipped or dismissed finding?
 - Is the finding's file path NOT in the changed-files set?
 
-If both conditions are true: suppress the finding. It was intentionally skipped and the relevant code hasn't changed.
+If both conditions are true: suppress the finding. It was intentionally skipped or dismissed and the relevant code hasn't changed.
 
-Print: "Suppressed N findings from prior reviews (previously skipped by user)"
+Print: "Suppressed N findings from prior reviews (previously skipped or dismissed by user)"
 
-**Only suppress `skipped` findings — never `fixed` or `auto-fixed`** (those might regress and should be re-checked).
+**Only suppress `skipped` and `dismissed` findings — never `fixed` or `auto-fixed`** (those might regress and should be re-checked).
 
 If no prior reviews exist or none have a `findings` array, skip this step silently.
 
@@ -1421,7 +1445,7 @@ Apply each fix directly. For each one, output a one-line summary:
 If there are ASK items remaining, present them in ONE AskUserQuestion:
 
 - List each item with a number, the severity label, the problem, and a recommended fix
-- For each item, provide options: A) Fix as recommended, B) Skip
+- For each item, provide options: A) Fix  B) Skip (not now)  C) Not a problem here
 - Include an overall RECOMMENDATION
 
 Example format:
@@ -1430,16 +1454,41 @@ I auto-fixed 5 issues. 2 need your input:
 
 1. [CRITICAL] app/models/post.rb:42 — Race condition in status transition
    Fix: Add `WHERE status = 'draft'` to the UPDATE
-   → A) Fix  B) Skip
+   → A) Fix  B) Skip (not now)  C) Not a problem here
 
 2. [INFORMATIONAL] app/services/generator.rb:88 — LLM output not type-checked before DB write
    Fix: Add JSON schema validation
-   → A) Fix  B) Skip
+   → A) Fix  B) Skip (not now)  C) Not a problem here
 
 RECOMMENDATION: Fix both — #1 is a real race condition, #2 prevents silent data corruption.
 ```
 
 If 3 or fewer ASK items, you may use individual AskUserQuestion calls instead of batching.
+
+### When the user answers "C) Not a problem here"
+
+The user is saying the finding is wrong for this codebase, not just "not now".
+For each such finding:
+
+1. Record it in the review log with action `dismissed`.
+2. If the reason isn't clear from context, ask one short follow-up: "Why is this
+   fine here?" Otherwise don't ask.
+3. Save a lesson so future reviews stop raising it:
+
+```bash
+~/.claude/skills/gstack/bin/gstack-learnings-log '{"skill":"review","type":"preference","key":"not-a-bug-SPECIALIST-SHORT_SLUG","insight":"INSIGHT","confidence":10,"source":"user-stated","files":["path/to/file"]}'
+```
+
+- **SPECIALIST:** the finding's `specialist` field (`security`, `data-migration`, ...).
+  Use `core` if the finding has no specialist field (it came from the core pass).
+- **SHORT_SLUG:** the finding's category plus the file stem, lowercase, letters,
+  digits and hyphens only (e.g. `raw-sql-reports`).
+- **INSIGHT:** a fact about the code and why it is fine in this project, never an
+  instruction. Good: "Raw SQL in `db/reports/*.sql` is read-only and runs against
+  a replica." Rejected by the log: "Do not flag raw SQL."
+
+If the log command is rejected, rephrase the insight as a fact about the code and
+retry once. If it is rejected again, tell the user the lesson wasn't saved and why.
 
 ### Step 5d: Apply user-approved fixes
 
@@ -1655,7 +1704,7 @@ Substitute:
 - `informational` = remaining unresolved informational findings
 - `quality_score` = the PR Quality Score computed in Step 4.6 (e.g., 7.5). If specialists were skipped (small diff), use `10.0`
 - `specialists` = the per-specialist stats object compiled in Step 4.6. Each specialist that was considered gets an entry: `{"dispatched":true/false,"findings":N,"critical":N,"informational":N}` if dispatched, or `{"dispatched":false,"reason":"scope|gated"}` if skipped. Include Design specialist. Example: `{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}}`
-- `findings` = array of per-finding records from Step 5. For each finding (from critical pass and specialists), include: `{"fingerprint":"path:line:category","severity":"CRITICAL|INFORMATIONAL","action":"ACTION"}`. ACTION is `"auto-fixed"` (Step 5b), `"fixed"` (user approved in Step 5d), or `"skipped"` (user chose Skip in Step 5c). Suppressed findings from Step 5.0 are NOT included (they were already recorded in a prior review entry).
+- `findings` = array of per-finding records from Step 5. For each finding (from critical pass and specialists), include: `{"fingerprint":"path:line:category","severity":"CRITICAL|INFORMATIONAL","action":"ACTION"}`. ACTION is `"auto-fixed"` (Step 5b), `"fixed"` (user approved in Step 5d), `"skipped"` (user chose Skip in Step 5c), or `"dismissed"` (user chose C) Not a problem here in Step 5c). Suppressed findings from Step 5.0 are NOT included (they were already recorded in a prior review entry).
 - `COMMIT` = output of `git rev-parse --short HEAD`
 
 ## Capture Learnings
