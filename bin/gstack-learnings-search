@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gstack-learnings-search — read and filter project learnings
-# Usage: gstack-learnings-search [--type TYPE] [--query KEYWORD] [--limit N] [--cross-project]
+# Usage: gstack-learnings-search [--type TYPE] [--query KEYWORD] [--limit N] [--cross-project] [--exclude-key-prefix PREFIX]
 #
 # Reads ~/.gstack/projects/$SLUG/learnings.jsonl, applies confidence decay,
 # resolves duplicates (latest winner per key+type), and outputs formatted text.
@@ -14,6 +14,7 @@ TYPE=""
 QUERY=""
 LIMIT=10
 CROSS_PROJECT=false
+EXCLUDE_PREFIX=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -21,6 +22,7 @@ while [[ $# -gt 0 ]]; do
     --query) QUERY="$2"; shift 2 ;;
     --limit) LIMIT="$2"; shift 2 ;;
     --cross-project) CROSS_PROJECT=true; shift ;;
+    --exclude-key-prefix) EXCLUDE_PREFIX="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
@@ -44,7 +46,7 @@ fi
 
 # Process all files through bun for JSON parsing, decay, dedup, filtering
 GSTACK_SEARCH_TYPE="$TYPE" GSTACK_SEARCH_QUERY="$QUERY" GSTACK_SEARCH_LIMIT="$LIMIT" GSTACK_SEARCH_SLUG="$SLUG" GSTACK_SEARCH_CROSS="$CROSS_PROJECT" \
-cat "${FILES[@]}" 2>/dev/null | GSTACK_SEARCH_TYPE="$TYPE" GSTACK_SEARCH_QUERY="$QUERY" GSTACK_SEARCH_LIMIT="$LIMIT" GSTACK_SEARCH_SLUG="$SLUG" GSTACK_SEARCH_CROSS="$CROSS_PROJECT" bun -e "
+cat "${FILES[@]}" 2>/dev/null | GSTACK_SEARCH_TYPE="$TYPE" GSTACK_SEARCH_QUERY="$QUERY" GSTACK_SEARCH_LIMIT="$LIMIT" GSTACK_SEARCH_SLUG="$SLUG" GSTACK_SEARCH_CROSS="$CROSS_PROJECT" GSTACK_SEARCH_EXCLUDE="$EXCLUDE_PREFIX" bun -e "
 const lines = (await Bun.stdin.text()).trim().split('\n').filter(Boolean);
 const now = Date.now();
 const type = process.env.GSTACK_SEARCH_TYPE || '';
@@ -90,6 +92,10 @@ for (const e of entries) {
   }
 }
 let results = Array.from(seen.values());
+
+// Exclude keys by prefix (e.g. review's not-a-bug lessons from general loads)
+const exclude = process.env.GSTACK_SEARCH_EXCLUDE || '';
+if (exclude) results = results.filter(e => !e.key.startsWith(exclude));
 
 // Filter by type
 if (type) results = results.filter(e => e.type === type);

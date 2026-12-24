@@ -113,6 +113,8 @@ available (e.g., slop-scan not installed), skip this step silently.
 
 {{LEARNINGS_SEARCH}}
 
+{{KNOWN_NON_ISSUES}}
+
 ## Step 4: Critical pass (core review)
 
 Apply the CRITICAL categories from the checklist against the diff:
@@ -169,7 +171,7 @@ Apply each fix directly. For each one, output a one-line summary:
 If there are ASK items remaining, present them in ONE AskUserQuestion:
 
 - List each item with a number, the severity label, the problem, and a recommended fix
-- For each item, provide options: A) Fix as recommended, B) Skip
+- For each item, provide options: A) Fix  B) Skip (not now)  C) Not a problem here
 - Include an overall RECOMMENDATION
 
 Example format:
@@ -178,16 +180,18 @@ I auto-fixed 5 issues. 2 need your input:
 
 1. [CRITICAL] app/models/post.rb:42 — Race condition in status transition
    Fix: Add `WHERE status = 'draft'` to the UPDATE
-   → A) Fix  B) Skip
+   → A) Fix  B) Skip (not now)  C) Not a problem here
 
 2. [INFORMATIONAL] app/services/generator.rb:88 — LLM output not type-checked before DB write
    Fix: Add JSON schema validation
-   → A) Fix  B) Skip
+   → A) Fix  B) Skip (not now)  C) Not a problem here
 
 RECOMMENDATION: Fix both — #1 is a real race condition, #2 prevents silent data corruption.
 ```
 
 If 3 or fewer ASK items, you may use individual AskUserQuestion calls instead of batching.
+
+{{DISMISS_LEARNING}}
 
 ### Step 5d: Apply user-approved fixes
 
@@ -280,7 +284,7 @@ Substitute:
 - `informational` = remaining unresolved informational findings
 - `quality_score` = the PR Quality Score computed in Step 4.6 (e.g., 7.5). If specialists were skipped (small diff), use `10.0`
 - `specialists` = the per-specialist stats object compiled in Step 4.6. Each specialist that was considered gets an entry: `{"dispatched":true/false,"findings":N,"critical":N,"informational":N}` if dispatched, or `{"dispatched":false,"reason":"scope|gated"}` if skipped. Include Design specialist. Example: `{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}}`
-- `findings` = array of per-finding records from Step 5. For each finding (from critical pass and specialists), include: `{"fingerprint":"path:line:category","severity":"CRITICAL|INFORMATIONAL","action":"ACTION"}`. ACTION is `"auto-fixed"` (Step 5b), `"fixed"` (user approved in Step 5d), or `"skipped"` (user chose Skip in Step 5c). Suppressed findings from Step 5.0 are NOT included (they were already recorded in a prior review entry).
+- `findings` = array of per-finding records from Step 5. For each finding (from critical pass and specialists), include: `{"fingerprint":"path:line:category","severity":"CRITICAL|INFORMATIONAL","action":"ACTION"}`. ACTION is `"auto-fixed"` (Step 5b), `"fixed"` (user approved in Step 5d), `"skipped"` (user chose Skip in Step 5c), or `"dismissed"` (user chose C) Not a problem here in Step 5c). Suppressed findings from Step 5.0 are NOT included (they were already recorded in a prior review entry).
 - `COMMIT` = output of `git rev-parse --short HEAD`
 
 {{LEARNINGS_LOG}}

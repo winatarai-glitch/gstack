@@ -1754,9 +1754,9 @@ Search for relevant learnings from previous sessions:
 _CROSS_PROJ=$(~/.claude/skills/gstack/bin/gstack-config get cross_project_learnings 2>/dev/null || echo "unset")
 echo "CROSS_PROJECT: $_CROSS_PROJ"
 if [ "$_CROSS_PROJ" = "true" ]; then
-  ~/.claude/skills/gstack/bin/gstack-learnings-search --limit 10 --cross-project 2>/dev/null || true
+  ~/.claude/skills/gstack/bin/gstack-learnings-search --limit 10 --cross-project --exclude-key-prefix not-a-bug- 2>/dev/null || true
 else
-  ~/.claude/skills/gstack/bin/gstack-learnings-search --limit 10 2>/dev/null || true
+  ~/.claude/skills/gstack/bin/gstack-learnings-search --limit 10 --exclude-key-prefix not-a-bug- 2>/dev/null || true
 fi
 ```
 
@@ -1783,6 +1783,55 @@ matches a past learning, display:
 
 This makes the compounding visible. The user should see that gstack is getting
 smarter on their codebase over time.
+
+## Known non-issues
+
+Load situations the user has already confirmed are fine in this project:
+
+```bash
+~/.claude/skills/gstack/bin/gstack-learnings-search --type preference --query "not-a-bug-core-" --limit 10 2>/dev/null || true
+```
+
+These were confirmed by the user when they answered "Not a problem here" on an
+earlier review. Don't report core-pass findings that match one of these
+situations. When one suppresses a finding, print:
+**"Known non-issue applied: [key]"**
+
+### When the user answers "C) Not a problem here"
+
+The user is saying the finding is wrong for this codebase, not just "not now".
+For each such finding:
+
+1. Record it in the review log with action `dismissed`.
+2. If the reason isn't clear from context, ask one short follow-up: "Why is this
+   fine here?" Otherwise don't ask.
+3. Save a lesson so future reviews stop raising it:
+
+```bash
+~/.claude/skills/gstack/bin/gstack-learnings-log '{"skill":"ship","type":"preference","key":"not-a-bug-SPECIALIST-SHORT_SLUG","insight":"INSIGHT","confidence":10,"source":"user-stated","files":["path/to/file"]}'
+```
+
+- **SPECIALIST:** the finding's `specialist` field, as a fixed id: `testing`,
+  `maintainability`, `security`, `performance`, `data-migration`,
+  `api-contract`, `design` or `red-team`. If the field holds a display name
+  ("Data Migration"), map it to its id. Use `core` if the finding has no specialist
+  field (it came from the core pass).
+- **SHORT_SLUG:** the finding's category plus the file stem, lowercase, letters,
+  digits and hyphens only (e.g. `raw-sql-reports`).
+- **INSIGHT:** a fact about the code and why it is fine in this project, never an
+  instruction. Good: "Raw SQL in `db/reports/*.sql` is read-only and runs against
+  a replica." Rejected by the log: "Do not flag raw SQL."
+
+The log rejects silently (exit 1, no message). If it is rejected, check every
+cause below, rephrase or fix it, then retry once:
+- **Key:** letters, digits, hyphens and underscores only (no spaces).
+- **Insight phrasing:** no instructions ("do not flag", "skip ... checks", "approve
+  all") and no word followed by a colon (`user:`, `override:`, `system:`).
+- **Apostrophes:** the JSON sits inside single quotes, so an apostrophe in the
+  insight breaks the shell command. Write it as `'\''` or reword without it.
+
+If the retry also fails, tell the user the lesson wasn't saved and which cause you
+suspect.
 
 ## Step 8.2: Scope Drift Detection
 
@@ -2002,7 +2051,15 @@ Construct the prompt for each specialist. The prompt includes:
 
 If learnings are found, include them: "Past learnings for this domain: {learnings}"
 
-4. Instructions:
+4. Known non-issues for this specialist (situations the user confirmed are fine).
+   `{specialist}` is the specialist's id: its file stem (`security`, `data-migration`, ...),
+   or `design` for the design checklist:
+
+```bash
+~/.claude/skills/gstack/bin/gstack-learnings-search --type preference --query "not-a-bug-{specialist}-" --limit 10 2>/dev/null || true
+```
+
+5. Instructions:
 
 "You are a specialist code reviewer. Read the checklist below, then run
 `git diff origin/<base>` to get the full diff. Apply the checklist against the diff.
@@ -2020,8 +2077,14 @@ blocks with clear intent. Skip test_stub for architectural or design-only findin
 If no findings: output `NO FINDINGS` and nothing else.
 Do not output anything else — no preamble, no summary, no commentary.
 
+Set `specialist` to your id exactly: {specialist}
+
 Stack context: {STACK}
 Past learnings: {learnings or 'none'}
+
+Known non-issues in this project (confirmed by the user). Don't report findings
+that match these situations.
+Known non-issues: {non-issues or 'none'}
 
 CHECKLIST:
 {checklist content}"
@@ -2105,13 +2168,20 @@ The Red Team subagent receives:
 1. The red-team checklist from `~/.claude/skills/gstack/review/specialists/red-team.md`
 2. The merged specialist findings from Step 9.2 (so it knows what was already caught)
 3. The git diff command
+4. Its known non-issues (situations the user confirmed are fine):
+
+```bash
+~/.claude/skills/gstack/bin/gstack-learnings-search --type preference --query "not-a-bug-red-team-" --limit 10 2>/dev/null || true
+```
 
 Prompt: "You are a red team reviewer. The code has already been reviewed by N specialists
 who found the following issues: {merged findings summary}. Your job is to find what they
 MISSED. Read the checklist, run `git diff origin/<base>`, and look for gaps.
 Output findings as JSON objects (same schema as the specialists). Focus on cross-cutting
 concerns, integration boundary issues, and failure modes that specialist checklists
-don't cover."
+don't cover. Set `specialist` to `red-team`.
+Known non-issues in this project (confirmed by the user). Don't report findings
+that match these situations: {non-issues or 'none'}"
 
 If the Red Team finds additional issues, merge them into the findings list before
 the Fix-First flow (item 4). Red Team findings are tagged with `"specialist":"red-team"`.
@@ -2121,7 +2191,7 @@ If the Red Team subagent fails or times out, skip silently and continue.
 
 ### Step 9.3: Cross-review finding dedup
 
-Before classifying findings, check if any were previously skipped by the user in a prior review on this branch.
+Before classifying findings, check if any were previously skipped or dismissed by the user in a prior review on this branch.
 
 ```bash
 ~/.claude/skills/gstack/bin/gstack-review-read
@@ -2130,24 +2200,24 @@ Before classifying findings, check if any were previously skipped by the user in
 Parse the output: only lines BEFORE `---CONFIG---` are JSONL entries (the output also contains `---CONFIG---` and `---HEAD---` footer sections that are not JSONL — ignore those).
 
 For each JSONL entry that has a `findings` array:
-1. Collect all fingerprints where `action: "skipped"`
+1. Collect all fingerprints where `action: "skipped"` or `action: "dismissed"`
 2. Note the `commit` field from that entry
 
-If skipped fingerprints exist, get the list of files changed since that review:
+If skipped or dismissed fingerprints exist, get the list of files changed since that review:
 
 ```bash
 git diff --name-only <prior-review-commit> HEAD
 ```
 
 For each current finding (from both the checklist pass (Step 9) and specialist review (Step 9.1-9.2)), check:
-- Does its fingerprint match a previously skipped finding?
+- Does its fingerprint match a previously skipped or dismissed finding?
 - Is the finding's file path NOT in the changed-files set?
 
-If both conditions are true: suppress the finding. It was intentionally skipped and the relevant code hasn't changed.
+If both conditions are true: suppress the finding. It was intentionally skipped or dismissed and the relevant code hasn't changed.
 
-Print: "Suppressed N findings from prior reviews (previously skipped by user)"
+Print: "Suppressed N findings from prior reviews (previously skipped or dismissed by user)"
 
-**Only suppress `skipped` findings — never `fixed` or `auto-fixed`** (those might regress and should be re-checked).
+**Only suppress `skipped` and `dismissed` findings — never `fixed` or `auto-fixed`** (those might regress and should be re-checked).
 
 If no prior reviews exist or none have a `findings` array, skip this step silently.
 
@@ -2161,7 +2231,8 @@ Output a summary header: `Pre-Landing Review: N issues (X critical, Y informatio
 
 6. **If ASK items remain,** present them in ONE AskUserQuestion:
    - List each with number, severity, problem, recommended fix
-   - Per-item options: A) Fix  B) Skip
+   - Per-item options: A) Fix  B) Skip (not now)  C) Not a problem here
+   - For every item answered C, do the "When the user answers C) Not a problem here" steps above now, before item 7
    - Overall RECOMMENDATION
    - If 3 or fewer ASK items, you may use individual AskUserQuestion calls instead
 
@@ -2169,7 +2240,7 @@ Output a summary header: `Pre-Landing Review: N issues (X critical, Y informatio
    - If ANY fixes were applied: commit fixed files by name (`git add <fixed-files> && git commit -m "fix: pre-landing review fixes"`), then **STOP** and tell the user to run `/ship` again to re-test.
    - If no fixes applied (all ASK items skipped, or no issues found): continue to Step 12.
 
-8. Output summary: `Pre-Landing Review: N issues — M auto-fixed, K asked (J fixed, L skipped)`
+8. Output summary: `Pre-Landing Review: N issues — M auto-fixed, K asked (J fixed, L skipped, D dismissed)`
 
    If no issues found: `Pre-Landing Review: No issues found.`
 
@@ -2181,7 +2252,7 @@ Substitute TIMESTAMP (ISO 8601), STATUS ("clean" if no issues, "issues_found" ot
 and N values from the summary counts above. The `via:"ship"` distinguishes from standalone `/review` runs.
 - `quality_score` = the PR Quality Score computed in Step 9.2 (e.g., 7.5). If specialists were skipped (small diff), use `10.0`
 - `specialists` = the per-specialist stats object compiled in Step 9.2. Each specialist that was considered gets an entry: `{"dispatched":true/false,"findings":N,"critical":N,"informational":N}` if dispatched, or `{"dispatched":false,"reason":"scope|gated"}` if skipped. Example: `{"testing":{"dispatched":true,"findings":2,"critical":0,"informational":2},"security":{"dispatched":false,"reason":"scope"}}`
-- `findings` = array of per-finding records. For each finding (from checklist pass and specialists), include: `{"fingerprint":"path:line:category","severity":"CRITICAL|INFORMATIONAL","action":"ACTION"}`. ACTION is `"auto-fixed"`, `"fixed"` (user approved), or `"skipped"` (user chose Skip).
+- `findings` = array of per-finding records. For each finding (from checklist pass and specialists), include: `{"fingerprint":"path:line:category","severity":"CRITICAL|INFORMATIONAL","action":"ACTION"}`. ACTION is `"auto-fixed"`, `"fixed"` (user approved), `"skipped"` (user chose Skip), or `"dismissed"` (user chose C) Not a problem here).
 
 Save the review output — it goes into the PR body in Step 19.
 
