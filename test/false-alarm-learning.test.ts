@@ -10,6 +10,7 @@ import type { TemplateContext } from '../scripts/resolvers/types';
 import { HOST_PATHS } from '../scripts/resolvers/types';
 import { generateKnownNonIssues, generateDismissLearning } from '../scripts/resolvers/learnings';
 import { generateReviewArmy } from '../scripts/resolvers/review-army';
+import { generateCrossReviewDedup } from '../scripts/resolvers/review';
 
 function makeCtx(host: 'claude' | 'codex'): TemplateContext {
   return {
@@ -60,5 +61,15 @@ describe('specialist dispatch', () => {
     expect(out).toContain('gstack-learnings-search --type preference --query "not-a-bug-{specialist}-" --limit 10');
     expect(out).toContain('Known non-issues in this project (confirmed by the user)');
     expect(out).toContain("Known non-issues: {non-issues or 'none'}");
+  });
+});
+
+describe('cross-review dedup', () => {
+  test('cross-review dedup suppresses skipped and dismissed, re-raises on change', () => {
+    const out = generateCrossReviewDedup(ctx);
+    expect(out).toContain('`action: "skipped"` or `action: "dismissed"`');
+    expect(out).toContain('previously skipped or dismissed by user');
+    expect(out).toMatch(/NOT in the changed-files set/);
+    expect(out).toContain('never `fixed` or `auto-fixed`');
   });
 });
