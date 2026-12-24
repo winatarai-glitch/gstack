@@ -103,7 +103,8 @@ ${ctx.paths.binDir}/gstack-learnings-search --type pitfall --query "{specialist 
 If learnings are found, include them: "Past learnings for this domain: {learnings}"
 
 4. Known non-issues for this specialist (situations the user confirmed are fine).
-   \`{specialist}\` is the specialist's file name (\`security\`, \`data-migration\`, ...):
+   \`{specialist}\` is the specialist's id: its file stem (\`security\`, \`data-migration\`, ...),
+   or \`design\` for the design checklist:
 
 \`\`\`bash
 ${ctx.paths.binDir}/gstack-learnings-search --type preference --query "not-a-bug-{specialist}-" --limit 10 2>/dev/null || true
@@ -126,6 +127,8 @@ blocks with clear intent. Skip test_stub for architectural or design-only findin
 
 If no findings: output \`NO FINDINGS\` and nothing else.
 Do not output anything else — no preamble, no summary, no commentary.
+
+Set \`specialist\` to your id exactly: {specialist}
 
 Stack context: {STACK}
 Past learnings: {learnings or 'none'}
@@ -225,13 +228,20 @@ The Red Team subagent receives:
 1. The red-team checklist from \`${ctx.paths.skillRoot}/review/specialists/red-team.md\`
 2. The merged specialist findings from Step ${stepMerge} (so it knows what was already caught)
 3. The git diff command
+4. Its known non-issues (situations the user confirmed are fine):
+
+\`\`\`bash
+${ctx.paths.binDir}/gstack-learnings-search --type preference --query "not-a-bug-red-team-" --limit 10 2>/dev/null || true
+\`\`\`
 
 Prompt: "You are a red team reviewer. The code has already been reviewed by N specialists
 who found the following issues: {merged findings summary}. Your job is to find what they
 MISSED. Read the checklist, run \`git diff origin/<base>\`, and look for gaps.
 Output findings as JSON objects (same schema as the specialists). Focus on cross-cutting
 concerns, integration boundary issues, and failure modes that specialist checklists
-don't cover."
+don't cover. Set \`specialist\` to \`red-team\`.
+Known non-issues in this project (confirmed by the user). Don't report findings
+that match these situations: {non-issues or 'none'}"
 
 If the Red Team finds additional issues, merge them into the findings list before
 ${fixFirstRef}. Red Team findings are tagged with \`"specialist":"red-team"\`.

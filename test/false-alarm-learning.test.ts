@@ -10,7 +10,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { TemplateContext } from '../scripts/resolvers/types';
 import { HOST_PATHS } from '../scripts/resolvers/types';
-import { generateKnownNonIssues, generateDismissLearning } from '../scripts/resolvers/learnings';
+import { generateKnownNonIssues, generateDismissLearning, generateLearningsSearch } from '../scripts/resolvers/learnings';
 import { generateReviewArmy } from '../scripts/resolvers/review-army';
 import { generateCrossReviewDedup } from '../scripts/resolvers/review';
 
@@ -89,4 +89,33 @@ describe('generated review and ship skills', () => {
       expect(c).toContain('`"dismissed"` (user chose C');
     });
   }
+});
+
+describe('review fixes', () => {
+  test('general learnings load excludes not-a-bug lessons (claude and codex)', () => {
+    expect(generateLearningsSearch(ctx)).toContain('--exclude-key-prefix not-a-bug-');
+    expect(generateLearningsSearch(codexCtx)).toContain('--exclude-key-prefix not-a-bug-');
+  });
+
+  test('specialists emit a fixed specialist id; design maps to design', () => {
+    const out = generateReviewArmy(ctx);
+    expect(out).toContain('Set `specialist` to your id exactly: {specialist}');
+    expect(out).toContain('`design` for the design checklist');
+  });
+
+  test('red team loads its own known non-issues', () => {
+    const out = generateReviewArmy(ctx);
+    expect(out).toContain('--query "not-a-bug-red-team-" --limit 10');
+    const red = out.slice(out.indexOf('### Red Team dispatch'));
+    expect(red).toContain('Known non-issues');
+  });
+
+  test('DISMISS_LEARNING lists the silent rejection causes', () => {
+    const out = generateDismissLearning(ctx);
+    expect(out).toContain('rejects silently');
+    expect(out).toMatch(/key.*letters, digits, hyphens/is);
+    expect(out).toMatch(/word followed by a colon/i);
+    expect(out).toContain("'\\''");
+    expect(out).toContain('`red-team`');
+  });
 });

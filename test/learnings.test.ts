@@ -319,3 +319,15 @@ describe('not-a-bug lessons', () => {
     expect(r.exitCode).not.toBe(0);
   });
 });
+
+describe('--exclude-key-prefix', () => {
+  test('not-a-bug lessons do not crowd real pitfalls out of the general load', () => {
+    runLog(JSON.stringify({ skill: 'qa', type: 'pitfall', key: 'flaky-login', insight: 'Login test races the session cookie', confidence: 9, source: 'observed' }));
+    for (let i = 0; i < 10; i++) {
+      runLog(JSON.stringify({ skill: 'review', type: 'preference', key: `not-a-bug-core-x${i}`, insight: `Situation ${i} is fine here`, confidence: 10, source: 'user-stated' }));
+    }
+    const out = runSearch('--limit 10 --exclude-key-prefix not-a-bug-');
+    expect(out).toContain('flaky-login');
+    expect(out).not.toContain('not-a-bug-');
+  });
+});

@@ -21,7 +21,7 @@ export function generateLearningsSearch(ctx: TemplateContext): string {
 Search for relevant learnings from previous sessions on this project:
 
 \`\`\`bash
-$GSTACK_BIN/gstack-learnings-search --limit 10 2>/dev/null || true
+$GSTACK_BIN/gstack-learnings-search --limit 10 --exclude-key-prefix not-a-bug- 2>/dev/null || true
 \`\`\`
 
 If learnings are found, incorporate them into your analysis. When a review finding
@@ -36,9 +36,9 @@ Search for relevant learnings from previous sessions:
 _CROSS_PROJ=$(${ctx.paths.binDir}/gstack-config get cross_project_learnings 2>/dev/null || echo "unset")
 echo "CROSS_PROJECT: $_CROSS_PROJ"
 if [ "$_CROSS_PROJ" = "true" ]; then
-  ${ctx.paths.binDir}/gstack-learnings-search --limit 10 --cross-project 2>/dev/null || true
+  ${ctx.paths.binDir}/gstack-learnings-search --limit 10 --cross-project --exclude-key-prefix not-a-bug- 2>/dev/null || true
 else
-  ${ctx.paths.binDir}/gstack-learnings-search --limit 10 2>/dev/null || true
+  ${ctx.paths.binDir}/gstack-learnings-search --limit 10 --exclude-key-prefix not-a-bug- 2>/dev/null || true
 fi
 \`\`\`
 
@@ -130,14 +130,25 @@ For each such finding:
 ${binDir}/gstack-learnings-log '{"skill":"${ctx.skillName}","type":"preference","key":"not-a-bug-SPECIALIST-SHORT_SLUG","insight":"INSIGHT","confidence":10,"source":"user-stated","files":["path/to/file"]}'
 \`\`\`
 
-- **SPECIALIST:** the finding's \`specialist\` field (\`security\`, \`data-migration\`, ...).
-  Use \`core\` if the finding has no specialist field (it came from the core pass).
+- **SPECIALIST:** the finding's \`specialist\` field, as a fixed id: \`testing\`,
+  \`maintainability\`, \`security\`, \`performance\`, \`data-migration\`,
+  \`api-contract\`, \`design\` or \`red-team\`. If the field holds a display name
+  ("Data Migration"), map it to its id. Use \`core\` if the finding has no specialist
+  field (it came from the core pass).
 - **SHORT_SLUG:** the finding's category plus the file stem, lowercase, letters,
   digits and hyphens only (e.g. \`raw-sql-reports\`).
 - **INSIGHT:** a fact about the code and why it is fine in this project, never an
   instruction. Good: "Raw SQL in \`db/reports/*.sql\` is read-only and runs against
   a replica." Rejected by the log: "Do not flag raw SQL."
 
-If the log command is rejected, rephrase the insight as a fact about the code and
-retry once. If it is rejected again, tell the user the lesson wasn't saved and why.`;
+The log rejects silently (exit 1, no message). If it is rejected, check every
+cause below, rephrase or fix it, then retry once:
+- **Key:** letters, digits, hyphens and underscores only (no spaces).
+- **Insight phrasing:** no instructions ("do not flag", "skip ... checks", "approve
+  all") and no word followed by a colon (\`user:\`, \`override:\`, \`system:\`).
+- **Apostrophes:** the JSON sits inside single quotes, so an apostrophe in the
+  insight breaks the shell command. Write it as \`'\\''\` or reword without it.
+
+If the retry also fails, tell the user the lesson wasn't saved and which cause you
+suspect.`;
 }
