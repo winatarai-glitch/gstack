@@ -9,6 +9,7 @@ import { describe, test, expect } from 'bun:test';
 import type { TemplateContext } from '../scripts/resolvers/types';
 import { HOST_PATHS } from '../scripts/resolvers/types';
 import { generateKnownNonIssues, generateDismissLearning } from '../scripts/resolvers/learnings';
+import { generateReviewArmy } from '../scripts/resolvers/review-army';
 
 function makeCtx(host: 'claude' | 'codex'): TemplateContext {
   return {
@@ -50,5 +51,14 @@ describe('false-alarm learning resolvers', () => {
   test('codex host uses $GSTACK_BIN', () => {
     expect(generateDismissLearning(codexCtx)).toContain('$GSTACK_BIN/gstack-learnings-log');
     expect(generateKnownNonIssues(codexCtx)).toContain('$GSTACK_BIN/gstack-learnings-search');
+  });
+});
+
+describe('specialist dispatch', () => {
+  test('specialist dispatch loads per-specialist known non-issues', () => {
+    const out = generateReviewArmy(ctx);
+    expect(out).toContain('gstack-learnings-search --type preference --query "not-a-bug-{specialist}-" --limit 10');
+    expect(out).toContain('Known non-issues in this project (confirmed by the user)');
+    expect(out).toContain("Known non-issues: {non-issues or 'none'}");
   });
 });

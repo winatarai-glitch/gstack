@@ -102,7 +102,14 @@ ${ctx.paths.binDir}/gstack-learnings-search --type pitfall --query "{specialist 
 
 If learnings are found, include them: "Past learnings for this domain: {learnings}"
 
-4. Instructions:
+4. Known non-issues for this specialist (situations the user confirmed are fine).
+   \`{specialist}\` is the specialist's file name (\`security\`, \`data-migration\`, ...):
+
+\`\`\`bash
+${ctx.paths.binDir}/gstack-learnings-search --type preference --query "not-a-bug-{specialist}-" --limit 10 2>/dev/null || true
+\`\`\`
+
+5. Instructions:
 
 "You are a specialist code reviewer. Read the checklist below, then run
 \`git diff origin/<base>\` to get the full diff. Apply the checklist against the diff.
@@ -122,6 +129,10 @@ Do not output anything else — no preamble, no summary, no commentary.
 
 Stack context: {STACK}
 Past learnings: {learnings or 'none'}
+
+Known non-issues in this project (confirmed by the user). Don't report findings
+that match these situations.
+Known non-issues: {non-issues or 'none'}
 
 CHECKLIST:
 {checklist content}"
