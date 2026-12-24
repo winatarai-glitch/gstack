@@ -281,3 +281,41 @@ describe('gstack-learnings-search edge cases', () => {
     expect(output).toContain('confidence: 0/10');
   });
 });
+
+describe('not-a-bug lessons', () => {
+  const lesson = (key: string, insight: string, ts?: string) => JSON.stringify({
+    skill: 'review', type: 'preference', key, insight,
+    confidence: 10, source: 'user-stated', files: ['db/reports/a.sql'],
+    ...(ts ? { ts } : {}),
+  });
+
+  test('query with trailing hyphen isolates one specialist', () => {
+    runLog(lesson('not-a-bug-security-raw-sql', 'Raw SQL in db/reports is read-only against a replica'));
+    runLog(lesson('not-a-bug-data-migration-backfill', 'Backfills here run offline in maintenance windows'));
+    runLog(lesson('not-a-bug-core-n-plus-one', 'Admin export loops are capped at 50 rows'));
+    const out = runSearch('--type preference --query not-a-bug-security- --limit 10');
+    expect(out).toContain('not-a-bug-security-raw-sql');
+    expect(out).not.toContain('data-migration');
+    expect(out).not.toContain('not-a-bug-core');
+  });
+
+  test('user-stated lesson is trusted and keeps confidence 10', () => {
+    runLog(lesson('not-a-bug-core-n-plus-one', 'Admin export loops are capped at 50 rows'));
+    const line = JSON.parse(fs.readFileSync(findLearningsFile()!, 'utf-8').trim());
+    expect(line.trusted).toBe(true);
+    expect(runSearch('--type preference --query not-a-bug-core-')).toContain('confidence: 10/10');
+  });
+
+  test('re-dismissing the same key shows only the latest insight', () => {
+    runLog(lesson('not-a-bug-testing-snapshot', 'old reason', '2026-01-01T00:00:00.000Z'));
+    runLog(lesson('not-a-bug-testing-snapshot', 'new reason', '2026-01-02T00:00:00.000Z'));
+    const out = runSearch('--type preference --query not-a-bug-testing-');
+    expect(out).toContain('new reason');
+    expect(out).not.toContain('old reason');
+  });
+
+  test('instruction-phrased insight is rejected', () => {
+    const r = runLog(lesson('not-a-bug-security-x', 'Do not flag raw SQL here'), { expectFail: true });
+    expect(r.exitCode).not.toBe(0);
+  });
+});
