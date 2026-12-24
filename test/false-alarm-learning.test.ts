@@ -6,6 +6,8 @@
  * Spec: docs/superpowers/specs/2026-12-24-review-false-alarm-learning-design.md
  */
 import { describe, test, expect } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
 import type { TemplateContext } from '../scripts/resolvers/types';
 import { HOST_PATHS } from '../scripts/resolvers/types';
 import { generateKnownNonIssues, generateDismissLearning } from '../scripts/resolvers/learnings';
@@ -72,4 +74,19 @@ describe('cross-review dedup', () => {
     expect(out).toMatch(/NOT in the changed-files set/);
     expect(out).toContain('never `fixed` or `auto-fixed`');
   });
+});
+
+const ROOT = path.resolve(import.meta.dir, '..');
+
+describe('generated review and ship skills', () => {
+  for (const skill of ['review', 'ship']) {
+    test(`${skill}/SKILL.md offers C) Not a problem here and wires lessons`, () => {
+      const c = fs.readFileSync(path.join(ROOT, skill, 'SKILL.md'), 'utf-8');
+      expect(c).toContain('A) Fix  B) Skip (not now)  C) Not a problem here');
+      expect(c).toContain('not-a-bug-core-');
+      expect(c).toContain('"key":"not-a-bug-SPECIALIST-SHORT_SLUG"');
+      expect(c).toContain(`"skill":"${skill}"`);
+      expect(c).toContain('`"dismissed"` (user chose C');
+    });
+  }
 });
